@@ -46,9 +46,7 @@ public partial class MediaManager : IDisposable
 #else
 		PlayerViewController.UpdatesNowPlayingInfoCenter = true;
 #endif
-		var avSession = AVAudioSession.SharedInstance();
-		avSession.SetCategory(AVAudioSessionCategory.Playback);
-		avSession.SetActive(true);
+		SetAudioSessionForMuteState();
 
 		AddStatusObservers();
 		AddPlayedToEndObserver();
@@ -138,6 +136,7 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		SetAudioSessionForMuteState();
 		Player?.Play();
 	}
 
@@ -295,6 +294,7 @@ public partial class MediaManager : IDisposable
 
 			if (MediaElement.ShouldAutoPlay)
 			{
+				SetAudioSessionForMuteState();
 				Player.Play();
 			}
 
@@ -402,6 +402,15 @@ public partial class MediaManager : IDisposable
 		}
 
 		Player.Muted = MediaElement.ShouldMute;
+		SetAudioSessionForMuteState();
+
+		// When muting, deactivate session with NotifyOthersOnDeactivation
+		// so other apps know they can resume playback
+		if (MediaElement.ShouldMute)
+		{
+			AVAudioSession.SharedInstance().SetActive(false,
+				AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation, out _);
+		}
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -501,6 +510,22 @@ public partial class MediaManager : IDisposable
 		var tracks = await asset.LoadTracksWithMediaTypeAsync(AVMediaTypes.Video.GetConstant() ?? "0");
 
 		return tracks.Count <= 0 ? null : tracks[0];
+	}
+
+	void SetAudioSessionForMuteState()
+	{
+		var avSession = AVAudioSession.SharedInstance();
+		if (MediaElement.ShouldMute)
+		{
+			// Ambient category doesn't interrupt audio from other apps
+			avSession.SetCategory(AVAudioSessionCategory.Ambient);
+		}
+		else
+		{
+			// Playback category claims the audio session and interrupts audio from other apps
+			avSession.SetCategory(AVAudioSessionCategory.Playback);
+			avSession.SetActive(true);
+		}
 	}
 
 	void AddStatusObservers()
